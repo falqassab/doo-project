@@ -1,0 +1,348 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Request Triage — 90-Second Demo</title>
+<style>
+  :root {
+    --bg: #0f1420;
+    --panel: #171d2b;
+    --panel-alt: #1e2536;
+    --border: #2a3245;
+    --text: #e7ebf3;
+    --muted: #8b93a7;
+    --accent: #5b8cff;
+    --red: #ff5c6c;
+    --orange: #ffa94d;
+    --green: #4cd97b;
+    --purple: #b18cff;
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; }
+  body {
+    margin: 0;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    background: radial-gradient(1200px 600px at 50% -10%, #1a2f4d, var(--bg)), var(--bg);
+    color: var(--text);
+    display: flex;
+    flex-direction: column;
+    min-height: 100vh;
+    overflow-x: hidden;
+  }
+
+  /* Top progress + timeline */
+  .topbar {
+    position: sticky; top: 0; z-index: 20;
+    background: rgba(15,20,32,0.9);
+    backdrop-filter: blur(6px);
+    border-bottom: 1px solid var(--border);
+    padding: 10px 20px 12px;
+  }
+  .progress-track {
+    height: 5px; background: var(--panel-alt); border-radius: 999px; overflow: hidden;
+  }
+  .progress-fill {
+    height: 100%; width: 0%;
+    background: linear-gradient(90deg, var(--accent), var(--purple));
+    transition: width 0.1s linear;
+  }
+  .timeline {
+    display: flex; gap: 6px; margin-top: 10px; flex-wrap: wrap; align-items: center;
+  }
+  .chapter {
+    font-size: 11px; color: var(--muted);
+    border: 1px solid var(--border); border-radius: 999px;
+    padding: 3px 10px; white-space: nowrap;
+  }
+  .chapter.active { color: var(--text); border-color: var(--accent); background: rgba(91,140,255,0.12); }
+  .chapter.done { color: var(--muted); border-color: var(--border); opacity: 0.6; }
+  .controls { margin-left: auto; display: flex; gap: 8px; align-items: center; }
+  .clock { font-variant-numeric: tabular-nums; font-size: 12px; color: var(--muted); }
+  button {
+    background: var(--accent); color: #fff; border: none; border-radius: 8px;
+    padding: 6px 14px; font-size: 12px; font-weight: 600; cursor: pointer;
+  }
+  button.ghost { background: transparent; border: 1px solid var(--border); color: var(--text); }
+  button:hover { filter: brightness(1.1); }
+
+  /* Stage — only the active scene is in the layout, so scenes never overlap */
+  .stage { flex: 1; padding: 28px 24px 110px; }
+  .scene { display: none; }
+  .scene.active { display: block; animation: fadeUp 0.5s ease both; }
+  @keyframes fadeUp { from { opacity: 0; transform: translateY(14px); } to { opacity: 1; transform: translateY(0); } }
+
+  .kicker { font-size: 12px; letter-spacing: 2px; text-transform: uppercase; color: var(--accent); margin-bottom: 8px; }
+  h1 { font-size: 30px; margin: 0 0 14px; line-height: 1.15; }
+  h1 .hl { color: var(--purple); }
+  .lead { font-size: 16px; color: var(--muted); max-width: 720px; line-height: 1.6; }
+
+  .stat-row { display: flex; gap: 14px; margin-top: 22px; flex-wrap: wrap; }
+  .stat-box {
+    background: var(--panel); border: 1px solid var(--border); border-radius: 12px;
+    padding: 16px 20px; min-width: 150px;
+  }
+  .stat-box .num { font-size: 30px; font-weight: 700; }
+  .stat-box .lbl { font-size: 12px; color: var(--muted); margin-top: 2px; }
+  .stat-box.warn .num { color: var(--orange); }
+  .stat-box.red .num { color: var(--red); }
+
+  /* Live triage cards (mini) */
+  .cards { display: flex; flex-direction: column; gap: 10px; margin-top: 18px; max-width: 900px; }
+  .card {
+    background: var(--panel); border: 1px solid var(--border); border-radius: 12px;
+    padding: 12px 16px; display: flex; align-items: center; gap: 12px; flex-wrap: wrap;
+    opacity: 0; transform: translateX(-12px);
+    animation: slideIn 0.45s forwards;
+  }
+  @keyframes slideIn { to { opacity: 1; transform: translateX(0); } }
+  .card.spot { border-color: var(--purple); box-shadow: 0 0 0 1px var(--purple) inset; }
+  .card.spot-green { border-color: var(--green); box-shadow: 0 0 0 1px var(--green) inset; }
+  .rank { width: 30px; height: 30px; border-radius: 8px; background: var(--panel-alt);
+    display: flex; align-items: center; justify-content: center; font-weight: 700; font-size: 13px; flex-shrink: 0; }
+  .cname { font-weight: 600; font-size: 14px; min-width: 150px; }
+  .score { font-size: 11px; color: var(--muted); background: var(--panel-alt); padding: 2px 8px; border-radius: 999px; }
+  .badge { font-size: 10.5px; font-weight: 700; text-transform: uppercase; letter-spacing: .3px; padding: 3px 9px; border-radius: 999px; }
+  .b-ai { background: rgba(76,217,123,.15); color: var(--green); }
+  .b-assign { background: rgba(91,140,255,.15); color: var(--accent); }
+  .b-escalate { background: rgba(255,92,108,.15); color: var(--red); }
+  .cap { font-size: 10.5px; color: var(--muted); border: 1px solid var(--border); border-radius: 999px; padding: 2px 8px; }
+  .cap.warn { color: var(--orange); border-color: var(--orange); }
+  .cap.ok { color: var(--green); border-color: var(--green); }
+
+  /* How-it-works signal chips */
+  .signals { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 22px; max-width: 760px; }
+  .sig { background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 12px 16px; }
+  .sig .w { font-size: 20px; font-weight: 700; color: var(--accent); }
+  .sig .t { font-size: 12px; color: var(--muted); margin-top: 2px; }
+
+  .routes { display: flex; gap: 14px; margin-top: 22px; flex-wrap: wrap; }
+  .route { flex: 1; min-width: 200px; background: var(--panel); border: 1px solid var(--border); border-radius: 12px; padding: 16px; }
+  .route h3 { margin: 0 0 6px; font-size: 14px; }
+  .route.g h3 { color: var(--green); }
+  .route.b h3 { color: var(--accent); }
+  .route.r h3 { color: var(--red); }
+  .route p { margin: 0; font-size: 12.5px; color: var(--muted); line-height: 1.5; }
+
+  .next-card {
+    margin-top: 22px; max-width: 760px;
+    background: linear-gradient(135deg, rgba(177,140,255,.10), rgba(91,140,255,.06));
+    border: 1px solid var(--purple); border-radius: 14px; padding: 20px 22px;
+  }
+  .next-card .flow { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-top: 14px; font-size: 13px; }
+  .pill { background: var(--panel-alt); border: 1px solid var(--border); border-radius: 999px; padding: 6px 12px; }
+  .pill.hot { border-color: var(--purple); color: var(--purple); }
+  .arrow { color: var(--muted); }
+
+  /* Caption / narration bar */
+  .caption {
+    position: fixed; left: 0; right: 0; bottom: 0; z-index: 30;
+    background: rgba(23,29,43,0.96); border-top: 1px solid var(--border);
+    padding: 14px 24px; font-size: 15px; line-height: 1.5;
+    display: flex; align-items: center; gap: 12px;
+  }
+  .caption .mic { color: var(--purple); flex-shrink: 0; }
+  .caption b { color: var(--text); }
+  .caption span { color: var(--muted); }
+</style>
+</head>
+<body>
+
+<div class="topbar">
+  <div class="progress-track"><div class="progress-fill" id="progress"></div></div>
+  <div class="timeline" id="timeline"></div>
+</div>
+
+<div class="stage" id="stage">
+  <!-- Scene 0: Problem -->
+  <section class="scene" data-scene="0">
+    <div class="kicker">The problem</div>
+    <h1>A busy day. <span class="hl">More requests than hands.</span></h1>
+    <div class="lead">Five customers need attention at once — but only two staff are free and three appointment slots are left today. Who gets helped first? What can be handled without a person at all?</div>
+    <div class="stat-row">
+      <div class="stat-box red"><div class="num">5</div><div class="lbl">incoming requests</div></div>
+      <div class="stat-box warn"><div class="num">2</div><div class="lbl">staff available</div></div>
+      <div class="stat-box warn"><div class="num">3</div><div class="lbl">appointment slots left</div></div>
+    </div>
+  </section>
+
+  <!-- Scene 1: What we built -->
+  <section class="scene" data-scene="1">
+    <div class="kicker">What we built</div>
+    <h1>A triage engine that <span class="hl">decides in one glance.</span></h1>
+    <div class="lead">For every incoming request it answers five things automatically:</div>
+    <div class="signals">
+      <div class="sig"><div class="w">1</div><div class="t">Priority — who first</div></div>
+      <div class="sig"><div class="w">2</div><div class="t">Route — AI, assign, or escalate</div></div>
+      <div class="sig"><div class="w">3</div><div class="t">Next action to take</div></div>
+      <div class="sig"><div class="w">4</div><div class="t">A ready-to-send reply</div></div>
+      <div class="sig"><div class="w">5</div><div class="t">Why — the reasoning</div></div>
+    </div>
+  </section>
+
+  <!-- Scene 2: How it works -->
+  <section class="scene" data-scene="2">
+    <div class="kicker">How it works · scoring</div>
+    <h1>It scores the signals that <span class="hl">cost the business most.</span></h1>
+    <div class="signals">
+      <div class="sig"><div class="w">+40</div><div class="t">public review / reputation risk</div></div>
+      <div class="sig"><div class="w">+25</div><div class="t">angry sentiment</div></div>
+      <div class="sig"><div class="w">+20</div><div class="t">VIP customer</div></div>
+      <div class="sig"><div class="w">+15</div><div class="t">urgency stated</div></div>
+      <div class="sig"><div class="w">+10</div><div class="t">new customer</div></div>
+    </div>
+    <div class="cards" id="cards-base"></div>
+  </section>
+
+  <!-- Scene 3: Automation + edge case -->
+  <section class="scene" data-scene="3">
+    <div class="kicker">Automation + the edge case</div>
+    <h1>Simple stuff <span class="hl">auto-resolves.</span> A crisis <span class="hl">jumps the queue.</span></h1>
+    <div class="routes">
+      <div class="route g"><h3>AI Resolves</h3><p>Simple pricing question → drafted reply sent automatically. Zero staff time used.</p></div>
+      <div class="route b"><h3>Assign to Staff</h3><p>VIP &amp; new-customer asks → routed to the next free person.</p></div>
+      <div class="route r"><h3>Escalate</h3><p>Review threats &amp; angry+urgent → straight to senior staff, skip the line.</p></div>
+    </div>
+    <div class="cards" id="cards-edge"></div>
+  </section>
+
+  <!-- Scene 4: What's next -->
+  <section class="scene" data-scene="4">
+    <div class="kicker">Build next</div>
+    <h1>Swap the rules for <span class="hl">real AI understanding.</span></h1>
+    <div class="lead">Today the engine reads structured tags. Next, a Claude API call reads the raw customer message itself — classifying intent, sentiment and urgency, and writing the reply — with no manual tagging. The screen doesn't change; only the brain behind it gets smarter.</div>
+    <div class="next-card">
+      <div style="font-size:13px; color:var(--muted);">The one upgrade that makes it production-grade:</div>
+      <div class="flow">
+        <span class="pill">Raw message</span>
+        <span class="arrow">→</span>
+        <span class="pill hot">Claude classifies + drafts</span>
+        <span class="arrow">→</span>
+        <span class="pill">Same decision screen</span>
+        <span class="arrow">→</span>
+        <span class="pill hot">Learns from staff overrides</span>
+      </div>
+    </div>
+  </section>
+</div>
+
+<div class="caption">
+  <span class="mic">▶</span>
+  <div id="caption-text"></div>
+</div>
+
+<script src="requests.js"></script>
+<script src="engine.js"></script>
+<script>
+  // ---- 90-second timeline ----------------------------------------------
+  const SCENES = [
+    { name: "Problem",     dur: 14, caption: `<b>The setup:</b> <span>five requests land at once — but only two staff and three appointment slots are left today. Something has to decide who's first.</span>` },
+    { name: "What we built", dur: 16, caption: `<b>So we built a triage engine.</b> <span>For every request it decides priority, routing, the next action, a ready reply, and explains why — automatically.</span>` },
+    { name: "How it works", dur: 22, caption: `<b>It scores what actually hurts the business</b> <span>— reputation risk, anger, VIP status, urgency. Highest score is handled first. Here are the real five, ranked live.</span>` },
+    { name: "Automation + edge", dur: 22, caption: `<b>The simple pricing question resolves itself</b> <span>with no staff time. And the edge case — a VIP who's furious and threatening a review — instantly jumps to #1 while capacity fills up.</span>` },
+    { name: "Build next",    dur: 16, caption: `<b>Next step:</b> <span>replace the rules with a real Claude API call that reads the raw message itself and learns from staff corrections. Same screen — a smarter brain.</span>` },
+  ];
+  const TOTAL = SCENES.reduce((s, x) => s + x.dur, 0); // 90s
+
+  // Build timeline chips
+  const timelineEl = document.getElementById("timeline");
+  SCENES.forEach((s, i) => {
+    const c = document.createElement("div");
+    c.className = "chapter"; c.dataset.i = i; c.textContent = `${i + 1}. ${s.name}`;
+    timelineEl.appendChild(c);
+  });
+  const controls = document.createElement("div");
+  controls.className = "controls";
+  controls.innerHTML = `<span class="clock" id="clock">0:00 / 1:30</span>
+    <button class="ghost" id="restart">Restart</button>
+    <button id="playpause">Pause</button>`;
+  timelineEl.appendChild(controls);
+
+  // ---- Render the real triage output into mini cards -------------------
+  const DEC_LABEL = { ai_resolve: ["AI Resolves","b-ai"], assign_staff: ["Assign","b-assign"], escalate_senior: ["Escalate","b-escalate"] };
+  function miniCard(r, spot) {
+    const [label, cls] = DEC_LABEL[r.decision];
+    const capClass = r.capacityStatus.startsWith("QUEUED") ? "warn" : "ok";
+    const spotCls = spot === "green" && r.decision === "ai_resolve" ? "spot-green"
+                  : spot === "purple" && r.id === 6 ? "spot" : "";
+    return `<div class="card ${spotCls}" style="animation-delay:${(r.rank-1)*0.12}s">
+      <div class="rank">#${r.rank}</div>
+      <div class="cname">${r.customerName}</div>
+      <div class="score">score ${r.score}</div>
+      <div class="badge ${cls}">${label}</div>
+      <div class="cap ${capClass}">${r.capacityStatus.startsWith("Resolved") ? "no capacity used" : r.capacityStatus.startsWith("QUEUED") ? "queued" : "handled now"}</div>
+    </div>`;
+  }
+  const baseResults = runTriage([...REQUESTS], CAPACITY);
+  const edgeResults = runTriage([...REQUESTS, EDGE_CASE_REQUEST], CAPACITY);
+
+  function paintBase() {
+    document.getElementById("cards-base").innerHTML = baseResults.map(r => miniCard(r, "green")).join("");
+  }
+  function paintEdge() {
+    document.getElementById("cards-edge").innerHTML = edgeResults.map(r => miniCard(r, "purple")).join("");
+  }
+
+  // ---- Playback engine -------------------------------------------------
+  const sceneEls = [...document.querySelectorAll(".scene")];
+  const chapterEls = [...document.querySelectorAll(".chapter")];
+  const progressEl = document.getElementById("progress");
+  const clockEl = document.getElementById("clock");
+  const captionEl = document.getElementById("caption-text");
+
+  let elapsed = 0, playing = true, lastTs = null, currentScene = -1;
+
+  function fmt(t) { const m = Math.floor(t/60), s = Math.floor(t%60); return `${m}:${String(s).padStart(2,"0")}`; }
+  function sceneAt(t) {
+    let acc = 0;
+    for (let i = 0; i < SCENES.length; i++) { acc += SCENES[i].dur; if (t < acc) return i; }
+    return SCENES.length - 1;
+  }
+  function showScene(i) {
+    if (i === currentScene) return;
+    currentScene = i;
+    sceneEls.forEach(el => el.classList.toggle("active", +el.dataset.scene === i));
+    chapterEls.forEach((el, ci) => {
+      el.classList.toggle("active", ci === i);
+      el.classList.toggle("done", ci < i);
+    });
+    captionEl.innerHTML = SCENES[i].caption;
+    if (i === 2) paintBase();
+    if (i === 3) paintEdge();
+  }
+
+  function tick(ts) {
+    if (lastTs == null) lastTs = ts;
+    // Clamp dt so a backgrounded tab resuming doesn't jump/skip scenes.
+    const dt = Math.min((ts - lastTs) / 1000, 0.1); lastTs = ts;
+    if (playing) {
+      elapsed = Math.min(elapsed + dt, TOTAL);
+      progressEl.style.width = (elapsed / TOTAL * 100) + "%";
+      clockEl.textContent = `${fmt(elapsed)} / 1:30`;
+      showScene(sceneAt(elapsed));
+      if (elapsed >= TOTAL) { playing = false; document.getElementById("playpause").textContent = "Replay"; }
+    }
+    requestAnimationFrame(tick);
+  }
+  requestAnimationFrame(tick);
+
+  // Controls
+  const ppBtn = document.getElementById("playpause");
+  ppBtn.addEventListener("click", () => {
+    if (elapsed >= TOTAL) { elapsed = 0; currentScene = -1; }
+    playing = !playing;
+    ppBtn.textContent = playing ? "Pause" : "Play";
+  });
+  document.getElementById("restart").addEventListener("click", () => {
+    elapsed = 0; currentScene = -1; playing = true; ppBtn.textContent = "Pause";
+  });
+  // Click a chapter to jump
+  chapterEls.forEach((el, i) => el.addEventListener("click", () => {
+    let acc = 0; for (let k = 0; k < i; k++) acc += SCENES[k].dur;
+    elapsed = acc + 0.01; currentScene = -1; playing = true; ppBtn.textContent = "Pause";
+  }));
+
+  showScene(0);
+</script>
+</body>
+</html>
